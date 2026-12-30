@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Track Assistant V3.0</title>
+<title>Track Assistant V3.1</title>
 <style>
 :root{--bg:#0d1015;--card:#171c24;--card2:#11161d;--line:#2b3340;--text:#f4f7fb;--muted:#95a2b5;--accent:#7c5cff;--ok:#38d18b;--warn:#ffb84d;--danger:#ff6060}
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
@@ -21,6 +21,28 @@ label{display:block;color:#aeb8c7;font-size:12px;margin:10px 0 6px}input,textare
 .summaryGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.metric{background:var(--card2);border:1px solid var(--line);border-radius:13px;padding:11px}.metric .n{font-size:24px;font-weight:900}.metric .l{font-size:11px;text-transform:uppercase;color:var(--muted)}
 .footer{text-align:center;color:#707d90;font-size:11px;margin-top:20px}
 @media(max-width:650px){.grid2,.grid3,.extractGrid,.summaryGrid{grid-template-columns:1fr}.top{flex-direction:column}.hero{grid-template-columns:1fr}.speechButtons{grid-template-columns:1fr}.runNo{font-size:46px}}
+</style>
+
+<style>
+.fieldSection{border:1px solid #344052;border-radius:14px;margin:10px 0;overflow:hidden;background:#11161d}
+.fieldSection summary{padding:13px;font-weight:850;cursor:pointer;background:#202837;list-style:none}
+.fieldSection summary:after{content:'⌄';float:right;color:#b9aaff}
+.fieldSection:not([open]) summary:after{content:'›'}
+.fieldSection .reminderChips{padding:12px}
+.sectionControls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.sectionControls button{font-size:12px;padding:9px 12px}
+.wheelDiagram{margin:10px auto;padding:10px;border:1px solid #39465a;border-radius:14px;max-width:360px;text-align:center}
+.wheelDiagram .axle{display:flex;justify-content:space-around;align-items:center;margin:9px 0}
+.wheelDiagram .carShape{width:80px;height:85px;border:2px solid #6e7b92;border-radius:25px;margin:auto;display:flex;align-items:center;justify-content:center;font-size:12px;color:#aeb9c8}
+.wheelDiagram button{width:104px;min-height:65px;padding:8px;font-size:12px;border:2px solid #6d5ac5;background:#272043;color:white}
+.wheelDiagram button.recorded{border-color:#38d18b}
+.wheelDiagram .wheelSub{font-size:10px;color:#aab4c8;display:block}
+.prepGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px}
+.prepGrid label{display:flex;align-items:center;gap:8px;margin:0;background:#1b2330;border:1px solid #364353;border-radius:10px;padding:10px;font-size:13px}
+.prepGrid input{width:auto;accent-color:#7c5cff}
+.prepGrid select{font-size:13px;padding:8px}
+.changedChip{box-shadow:inset 0 0 0 1px #ffb84d}
+@media(max-width:430px){.wheelDiagram button{width:95px}.prepGrid{grid-template-columns:1fr}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -40,6 +62,14 @@ label{display:block;color:#aeb8c7;font-size:12px;margin:10px 0 6px}input,textare
       <div class="sessionMeta" id="sessionMeta">Create a testing session to begin.</div>
     </div>
     <button class="secondary" id="newSessionBtn">NEW SESSION</button>
+  </div>
+
+  <div class="card" id="sessionManager">
+    <h2>Session Manager</h2>
+    <div class="muted small">Sessions remain open until you close them manually. Closing archives your data.</div>
+    <div id="sessionList" style="margin-top:12px"></div>
+    <div class="grid2" style="margin-top:10px"><button class="secondary" id="backupBtn">Download JSON backup</button><button class="secondary" id="restoreBtn">Restore JSON backup</button></div>
+    <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
   </div>
 
   <div id="sessionPanel" class="card hidden">
@@ -139,7 +169,7 @@ label{display:block;color:#aeb8c7;font-size:12px;margin:10px 0 6px}input,textare
     <div id="timeline" class="timeline" style="margin-top:12px"></div>
   </div>
 
-  <div class="footer">Track Assistant V3.0 · Car-specific setup inheritance + XLSX export · Local prototype</div>
+  <div class="footer">Track Assistant V3.1 · XLSX export + improved vocabulary · Local prototype</div>
 </div>
 
 <style>
@@ -172,12 +202,9 @@ label{display:block;color:#aeb8c7;font-size:12px;margin:10px 0 6px}input,textare
 const $=id=>document.getElementById(id);
 let session=null, recognition=null, activeField=null, activePhase='pre', activeChip=null, speechInProgress=false, editingRunId=null, longTextField=null, longRecognition=null, longFinalText='';
 
-// Keep podHeight as the legacy storage key for rear ride height shims.
-const newSetupFields=[["frontDroop","Front droop (mm)"],["frontRideHeightShims","Front ride height shims (mm)"],["centerShockDroop","Center shock droop (mm)"],["toe","Toe in/out (signed degrees)"],["steeringMax","Steering max (degrees)"],["steeringDRStart","Steering DR start (%)"],["steeringDRFinish","Steering DR finish (%)"]];
-const newSetupKeys=newSetupFields.map(([key])=>key);
-const setupKeys=['category','podHeight','diffType','body','motor','battery','rotofan','gearRatio','frontTires','rearTires','trd','avd','avgDia','ard','arg',...newSetupKeys];
+const setupKeys=['frontDroop','frontRideShims','centerDroop','toe','steeringMax','steeringDRStart','frontSpring','centerSpring','lateralSpring','diffResistance','diffGrease','diffFill','frontWidth','rearWidth','frontOffset','rearOffset','escProfile','escInitial','escThrottle','escNeutral','escPWM','escSoftening','escDrag','escBrake','escBrakeRate','escBrakeFreq','escBoost','escTurbo','category','podHeight','diffType','body','motor','battery','rotofan','gearRatio','frontTires','rearTires','trd','avd','avgDia','ard','arg'];
 
-const longTextKeys=['purpose','notes','observations','conclusion'];
+const longTextKeys=['purpose','notes','observations','conclusion','prepDetails'];
 const brandAliases=[
   [/\bmarker\b/gi,'Marka'],
   [/\bmarco\b/gi,'Marka'],
@@ -199,15 +226,14 @@ function normalizeVocabulary(text){
 
 const preFields=[
  ['trackTemp','Track temperature','number'],['airTemp','Air temperature','number'],['humidity','Humidity','number'],
- ['motorBefore','Motor temp before','number'],['category','Category','text'],['podHeight','Rear ride height shims (mm)','text'],
- ...newSetupFields.map(([key,label])=>[key,label,'number']),
+ ['motorBefore','Motor temp before','number'],['category','Category','text'],['podHeight','Pod height','text'],
  ['diffType','Diff type','text'],['body','Body / Carro','text'],['motor','Motor','text'],['battery','LiPo no.','text'],
  ['rotofan','RotoFan','text'],['gearRatio','Gear ratio','text'],['frontTires','Front tires','text'],['rearTires','Rear tires','text'],
  ['trd','TRD no.','text'],['avd','AVD Ø mm','number'],['avgDia','AVG Ø mm','number'],['ard','ARD Ø mm','number'],['arg','ARG Ø mm','number'],
- ['purpose','Purpose','text'],['notes','Notes','text']
+ ['frontDroop','Front droop (mm)','number'],['frontRideShims','Front ride height shims (mm)','number'],['centerDroop','Center shock droop (mm)','number'],['toe','Toe in/out (signed degrees)','number'],['steeringMax','Steering max (degrees)','number'],['steeringDRStart','Steering DR start (%)','number'],['frontSpring','Front springs','text'],['centerSpring','Center spring','text'],['lateralSpring','Lateral springs','text'],['diffResistance','Diff resistance','text'],['diffGrease','Diff grease viscosity','text'],['diffFill','Diff fill level','text'],['frontWidth','Front tire width (mm)','number'],['rearWidth','Rear tire width (mm)','number'],['frontOffset','Front offset shims','text'],['rearOffset','Rear offset shims','text'],['escProfile','ESC profile','text'],['escInitial','Initial force (%)','number'],['escThrottle','Throttle response','text'],['escNeutral','Neutral range (%)','number'],['escPWM','PWM (kHz)','number'],['escSoftening','Softening','number'],['escDrag','Drag brake (%)','number'],['escBrake','Max brake (%)','number'],['escBrakeRate','Brake rate','number'],['escBrakeFreq','Brake frequency (kHz)','number'],['escBoost','Boost','text'],['escTurbo','Turbo','text'],['purpose','Purpose','text'],['notes','Notes','text']
 ];
 const postFields=[
- ['motorAfter','Motor temp after','number'],['laps','No. laps','number'],
+ ['motorAfter','Motor temp after','number'],['steeringDRFinish','Steering DR finish (%)','number'],['laps','No. laps','number'],
  ['totalTime','Total time (m:ss.mmm)','time'],['bestLap','Best lap','number'],['purpose','Purpose','text'],['observations','Observations','text'],
  ['conclusion','Possible conclusion','text'],['notes','Notes','text']
 ];
@@ -220,9 +246,19 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function activeCar(){return session?.cars?.find(c=>c.id===session.activeCarId)||null}
 function currentOpenRun(){return session?.runs?.find(r=>!r.completed&&r.carId===session.activeCarId)||null}
 function carById(id){return session?.cars?.find(c=>c.id===id)}
-function save(){if(session)localStorage.setItem('trackAssistantV24',JSON.stringify(session));render()}
-function load(){try{session=JSON.parse(localStorage.getItem('trackAssistantV24'))}catch(e){}render()}
-function cleanNum(v){if(v==null||v==='')return null;const m=String(v).replace(/\b(?:minus|negative)\s*/gi,'-').replace(/\b(?:plus|positive)\s*/gi,'+').replace(',','.').match(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)/);return m?Number(m[0]):null}
+const STORE='trackAssistantV31Sessions';
+let allSessions=[], selectedSessionId=null;
+function persist(){localStorage.setItem(STORE,JSON.stringify({sessions:allSessions,selectedSessionId}));}
+function save(){if(session){const i=allSessions.findIndex(x=>x.id===session.id);if(i>=0)allSessions[i]=session;else allSessions.push(session);selectedSessionId=session.id;persist()}render()}
+function load(){
+ try{const saved=JSON.parse(localStorage.getItem(STORE)||'null');if(saved&&Array.isArray(saved.sessions)){allSessions=saved.sessions;selectedSessionId=saved.selectedSessionId;}}
+ catch(e){console.warn('Session storage unreadable',e)}
+ if(!allSessions.length){try{const legacy=JSON.parse(localStorage.getItem('trackAssistantV31')||localStorage.getItem('trackAssistantV24')||'null');if(legacy?.cars&&legacy?.runs){legacy.id=legacy.id||uid();legacy.closed=!!legacy.closed;allSessions=[legacy];selectedSessionId=legacy.id;persist()}}catch(e){console.warn('Legacy storage unreadable',e)}}
+ session=allSessions.find(x=>x.id===selectedSessionId&&!x.closed)||allSessions.find(x=>!x.closed)||null;
+ if(session)selectedSessionId=session.id;
+ render();
+}
+function cleanNum(v){if(v==null||v==='')return null;const m=String(v).replace(',','.').match(/-?\d+(?:\.\d+)?/);return m?Number(m[0]):null}
 function parseTime(v){
  const t=String(v).toLowerCase().replace(/,/g,'.').trim();
  let m=t.match(/(\d+)\s*:\s*(\d{1,2})(?:\.(\d{1,3}))?/);
@@ -249,9 +285,8 @@ function makeRun(){
 function formatVal(k,v){
  if(v==null||v==='')return '';
  if(['trackTemp','airTemp','motorBefore','motorAfter'].includes(k))return v+'°';
- if(['humidity','steeringDRStart','steeringDRFinish'].includes(k))return v+'%';
- if(['toe','steeringMax'].includes(k))return v+'°';
- if(['frontDroop','frontRideHeightShims','centerShockDroop','avd','avgDia','ard','arg'].includes(k))return v+' mm';
+ if(k==='humidity')return v+'%';
+ if(['avd','avgDia','ard','arg','avdFinish','avgFinish','ardFinish','argFinish'].includes(k))return v+' mm';
  if(k==='totalTime')return fmtTime(v);
  if(['averageLap','lapDelta','bestLap'].includes(k))return fmtLap(v);
  if(k==='motorDelta')return Number(v).toFixed(1)+'°';
@@ -266,7 +301,7 @@ function renderFieldChips(phase){
    if(phase==='pre'&&setupKeys.includes(k)&&value==null&&c?.setup?.[k]!=null) inherited=c.setup[k];
    const b=document.createElement('button'); b.className='fieldChip';
    if(value!=null&&value!=='')b.classList.add('recorded'); else if(inherited!=null)b.classList.add('inherited');
-   b.innerHTML=(value!=null&&value!==''?'✓ ':inherited!=null?'✓ ':'')+esc(label)+(value!=null&&value!==''?` · <span class="v">${esc(formatVal(k,value))}</span>`:inherited!=null?` · <span class="v">${esc(formatVal(k,inherited))}</span>`:'');
+   b.innerHTML=(value!=null&&value!==''?'✓ ':inherited!=null?'✓ ':'')+esc(label)+(value!=null&&value!==''?` · <span class="v">${esc(formatVal(k,value))}</span>`:inherited!=null?` · <span class="v">${esc(inherited)}</span>`:'');
    b.onclick=()=>{if(longTextKeys.includes(k))openLongTextRecorder(phase,k,label,b);else startFieldDictation(phase,k,label,type,b)};
    target.appendChild(b);
  });
@@ -335,30 +370,29 @@ function openLongTextRecorder(phase,k,label,chip){
  $('longTextRecorder').classList.remove('hidden');
  $('longTextRecorder').scrollIntoView({behavior:'smooth',block:'start'});
 }
+let longDictationBase='',longSpeechFinal='',longSpeechInterim='';
 function initLongRecognition(){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
- longRecognition=new SR(); longRecognition.lang='en-US'; longRecognition.interimResults=true; longRecognition.continuous=true;
- longRecognition.onstart=()=>{$('holdTalkBtn').classList.add('active');longFinalText='';};
+ longRecognition=new SR();longRecognition.lang='en-US';longRecognition.interimResults=true;longRecognition.continuous=true;
+ longRecognition.onstart=()=>{$('holdTalkBtn').classList.add('active');longDictationBase=$('longTextEdit').value.trim();longSpeechFinal='';longSpeechInterim='';};
  longRecognition.onresult=e=>{
-   let interim='';
-   for(let i=e.resultIndex;i<e.results.length;i++){
-     const tx=e.results[i][0].transcript;
-     if(e.results[i].isFinal)longFinalText+=tx+' '; else interim+=tx;
-   }
-   const base=$('longTextEdit').value.trim();
-   const spoken=normalizeVocabulary((longFinalText+interim).trim());
-   $('longTextPreview').textContent=[base,spoken].filter(Boolean).join(' ');
+  const finals=[],interims=[];
+  for(let i=0;i<e.results.length;i++){
+   const tx=e.results[i][0]?.transcript?.trim();if(!tx)continue;
+   if(e.results[i].isFinal)finals.push(tx);else interims.push(tx);
+  }
+  longSpeechFinal=normalizeVocabulary(finals.join(' '));longSpeechInterim=normalizeVocabulary(interims.join(' '));
+  $('longTextPreview').textContent=[longDictationBase,longSpeechFinal,longSpeechInterim].filter(Boolean).join(' ')||'Listening…';
  };
  longRecognition.onend=()=>{
-   $('holdTalkBtn').classList.remove('active');
-   const base=$('longTextEdit').value.trim();
-   const spoken=normalizeVocabulary(longFinalText.trim());
-   if(spoken)$('longTextEdit').value=[base,spoken].filter(Boolean).join(' ').trim();
-   $('longTextPreview').textContent=$('longTextEdit').value||'Hold the button and speak.';
-   longFinalText='';
+  $('holdTalkBtn').classList.remove('active');
+  $('longTextEdit').value=[longDictationBase,longSpeechFinal].filter(Boolean).join(' ').trim();
+  $('longTextPreview').textContent=$('longTextEdit').value||'Hold the button and speak.';
+  longSpeechFinal='';longSpeechInterim='';
  };
  longRecognition.onerror=e=>{$('holdTalkBtn').classList.remove('active');$('longTextPreview').textContent='Speech error: '+e.error;};
 }
+
 initLongRecognition();
 function startHold(e){e.preventDefault();try{longRecognition?.start()}catch(err){}}
 function stopHold(e){e.preventDefault();try{longRecognition?.stop()}catch(err){}}
@@ -367,22 +401,22 @@ $('holdTalkBtn').addEventListener('pointerup',stopHold);
 $('holdTalkBtn').addEventListener('pointercancel',stopHold);
 $('holdTalkBtn').addEventListener('pointerleave',stopHold);
 $('longTextSaveBtn').onclick=()=>{
+ if($('holdTalkBtn').classList.contains('active')){try{longRecognition.stop()}catch(e){} $('longTextEdit').value=[longDictationBase,longSpeechFinal].filter(Boolean).join(' ').trim();}
  if(!longTextField)return;
  const v=normalizeVocabulary($('longTextEdit').value.trim());
  if(v){const r=makeRun();if(activePhase==='pre')r.pre[longTextField.k]=v;else r.post[longTextField.k]=v;}
  $('longTextRecorder').classList.add('hidden');longTextField=null;activeChip=null;save();
 };
-$('longTextCancelBtn').onclick=()=>{$('longTextRecorder').classList.add('hidden');longTextField=null;activeChip=null;};
+$('longTextCancelBtn').onclick=()=>{try{longRecognition?.abort()}catch(e){} longSpeechFinal='';longDictationBase=$('longTextEdit').value; $('longTextRecorder').classList.add('hidden');longTextField=null;activeChip=null;};
 
 function openRunEditor(runId){
  const r=session.runs.find(x=>x.id===runId); if(!r)return;
  editingRunId=runId;
- r.effectiveSetup ||= {}; r.pre ||= {}; r.post ||= {};
- const c=carById(r.carId),ss=r.effectiveSetup,p=r.pre,o=r.post;
+ const c=carById(r.carId),ss=r.effectiveSetup||{},p=r.pre||{},o=r.post||{};
  $('runEditorTitle').textContent=`Run ${r.runNo} · ${c?.name||''}`;
  const groups=[
  ['Environment',[['trackTemp','Track temperature','pre'],['airTemp','Air temperature','pre'],['humidity','Humidity','pre'],['motorBefore','Motor temp before','pre']]],
- ['Setup',[['category','Category','setup'],['podHeight','Rear ride height shims (mm)','setup'],...newSetupFields.map(([key,label])=>[key,label,'setup']),['diffType','Diff type','setup'],['body','Body / Carro','setup'],['motor','Motor','setup'],['battery','LiPo no.','setup'],['rotofan','RotoFan','setup'],['gearRatio','Gear ratio','setup'],['frontTires','Front tires','setup'],['rearTires','Rear tires','setup'],['trd','TRD','setup'],['avd','AVD Ø','setup'],['avgDia','AVG Ø','setup'],['ard','ARD Ø','setup'],['arg','ARG Ø','setup']]],
+ ['Setup',[['category','Category','setup'],['podHeight','Pod height','setup'],['diffType','Diff type','setup'],['body','Body / Carro','setup'],['motor','Motor','setup'],['battery','LiPo no.','setup'],['rotofan','RotoFan','setup'],['gearRatio','Gear ratio','setup'],['frontTires','Front tires','setup'],['rearTires','Rear tires','setup'],['trd','TRD','setup'],['avd','AVD Ø','setup'],['avgDia','AVG Ø','setup'],['ard','ARD Ø','setup'],['arg','ARG Ø','setup']]],
  ['Results',[['motorAfter','Motor temp after','post'],['laps','No. laps','post'],['totalTime','Total time (m:ss.mmm)','time'],['bestLap','Best lap','post']]],
  ['Test',[['notes','Notes','post'],['purpose','Purpose','post'],['observations','Observations','post'],['conclusion','Possible conclusion','post']]]
  ];
@@ -405,8 +439,8 @@ $('saveRunEditBtn').onclick=()=>{
   const k=inp.dataset.editKey,src=inp.dataset.editSrc,raw=normalizeVocabulary(inp.value.trim());
   let v=raw;
   if(src==='time')v=raw?parseTime(raw):null;
-  else if(['trackTemp','airTemp','humidity','motorBefore','motorAfter','laps','bestLap','avd','avgDia','ard','arg',...newSetupKeys].includes(k))v=raw?cleanNum(raw):null;
-  if(src==='setup'){if(v==null||v==='')delete r.effectiveSetup[k];else r.effectiveSetup[k]=v;}
+  else if(['trackTemp','airTemp','humidity','motorBefore','motorAfter','laps','bestLap','avd','avgDia','ard','arg','avdFinish','avgFinish','ardFinish','argFinish','frontDroop','frontRideShims','centerDroop','toe','steeringMax','steeringDRStart','steeringDRFinish','frontWidth','rearWidth','escInitial','escNeutral','escPWM','escSoftening','escDrag','escBrake','escBrakeRate','escBrakeFreq'].includes(k))v=raw?cleanNum(raw):null;
+  if(['grooves','rounded','cleaned','newTires'].includes(k))v=/^(true|yes|1|on)$/i.test(raw);if(src==='setup'){if(v==null||v==='')delete r.effectiveSetup[k];else r.effectiveSetup[k]=v;}
   else if(src==='pre'){if(v==null||v==='')delete r.pre[k];else r.pre[k]=v;}
   else {if(v==null||v==='')delete r.post[k];else r.post[k]=v;}
  });
@@ -418,7 +452,44 @@ $('saveRunEditBtn').onclick=()=>{
 };
 $('cancelRunEditBtn').onclick=()=>{editingRunId=null;$('runEditor').classList.add('hidden');};
 
+function renderSessionManager(){
+ const target=$('sessionList');if(!target)return;
+ target.innerHTML='';
+ if(!allSessions.length){target.textContent='No sessions yet. Create your first session.';return}
+ const ordered=[...allSessions].sort((a,b)=>(a.closed===b.closed?0:a.closed?1:-1));
+ ordered.forEach(item=>{
+  const div=document.createElement('div');div.className='runItem';div.style.marginBottom='8px';
+  const head=document.createElement('div');head.className='runHead';
+  const name=document.createElement('strong');name.textContent=(item.track||'Unnamed track')+(item.layout?' · '+item.layout:'')+(item.closed?' · Archived':item.id===session?.id?' · Active':' · Open');head.appendChild(name);div.appendChild(head);
+  const info=document.createElement('div');info.className='small muted';info.textContent=`${item.runs?.filter(r=>r.completed).length||0} completed runs · ${item.cars?.length||0} cars`;div.appendChild(info);
+  const buttons=document.createElement('div');buttons.className='sectionControls';
+  const b=document.createElement('button');b.className='secondary';b.textContent=item.closed?'Reopen':item.id===session?.id?'Current session':'Switch';
+  b.disabled=!item.closed&&item.id===session?.id;
+  b.onclick=()=>{if(item.closed)item.closed=false;session=item;selectedSessionId=item.id;persist();hideTransientPanels();render();};buttons.appendChild(b);
+  if(!item.closed){const close=document.createElement('button');close.className='secondary';close.textContent='Close session';close.onclick=()=>{
+    const pending=(item.runs||[]).filter(r=>!r.completed&& (r.preparedAt||Object.keys(r.pre||{}).length||Object.keys(r.post||{}).length));
+    const msg=`Archive ${item.track||'this session'}? All cars, runs and unfinished work will be preserved.`+(pending.length?`\n${pending.length} unfinished run(s) will be kept.`:'');
+    if(!confirm(msg))return;
+    item.closed=true;if(session?.id===item.id){session=allSessions.find(x=>!x.closed)||null;selectedSessionId=session?.id||null;}persist();hideTransientPanels();render();
+  };buttons.appendChild(close)}
+  div.appendChild(buttons);target.appendChild(div)
+ });
+}
+function hideTransientPanels(){['fieldRecorder','longTextRecorder','runEditor','runSummary','postCard','sessionPanel','addCarPanel'].forEach(id=>$(id)?.classList.add('hidden'))}
+$('backupBtn').onclick=()=>{
+ const blob=new Blob([JSON.stringify({format:'TrackAssistantSessions',version:'3.1',exportedAt:nowISO(),sessions:allSessions,selectedSessionId},null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Track-Assistant-all-sessions-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
+};
+$('restoreBtn').onclick=()=>$('restoreFile').click();
+$('restoreFile').onchange=async e=>{
+ const file=e.target.files?.[0];if(!file)return;
+ try{const data=JSON.parse(await file.text());if(!Array.isArray(data.sessions)||!data.sessions.every(x=>x&&x.id&&Array.isArray(x.cars)&&Array.isArray(x.runs)))throw Error('Not a Track Assistant sessions backup');
+ if(!confirm(`Restore ${data.sessions.length} session(s)? This replaces the sessions currently stored in V3.1. Download a backup first if needed.`))return;
+ allSessions=data.sessions;selectedSessionId=data.selectedSessionId;session=allSessions.find(x=>x.id===selectedSessionId&&!x.closed)||allSessions.find(x=>!x.closed)||null;persist();hideTransientPanels();render();alert('Sessions restored.')
+ }catch(err){alert('Could not restore backup: '+err.message)}finally{e.target.value=''}
+};
 function render(){
+ renderSessionManager();
  if(!session){
    $('nextRunNo').textContent='1';$('activeCarLabel').textContent='No active session';$('sessionMeta').textContent='Create a testing session to begin.';
    ['carBar','preCard','postCard','historyCard'].forEach(id=>$(id).classList.add('hidden')); return;
@@ -436,7 +507,7 @@ function render(){
  $('timeline').innerHTML=runs.length?runs.map(x=>{const cc=carById(x.carId);return `<div class="runItem" onclick="openRunEditor('${x.id}')"><div class="runHead"><strong>Run ${x.runNo} · ${esc(cc?.name||'')}</strong><span class="small muted">${esc(x.time||'')}</span></div><div class="chips"><span class="chip">${esc(x.post.laps??'—')} laps</span><span class="chip">Avg ${fmtLap(x.post.averageLap)}</span><span class="chip">Best ${fmtLap(x.post.bestLap)}</span></div></div>`}).join(''):'<div class="muted">No completed runs yet.</div>';
 }
 $('newSessionBtn').onclick=()=>{$('sessionPanel').classList.remove('hidden');$('sessionPanel').scrollIntoView({behavior:'smooth',block:'start'})};
-$('createSessionBtn').onclick=()=>{const id=uid(),name=$('firstCarInput').value.trim()||'Car 1',cat=$('firstClassInput').value.trim();session={id:uid(),createdAt:nowISO(),track:$('trackInput').value.trim(),layout:$('layoutInput').value.trim(),duration:Number($('durationInput').value),notes:$('sessionNotesInput').value.trim(),nextRunNo:1,activeCarId:id,cars:[{id,name,category:cat,setup:{category:cat}}],runs:[]};$('sessionPanel').classList.add('hidden');save();makeRun()};
+$('createSessionBtn').onclick=()=>{const id=uid(),name=$('firstCarInput').value.trim()||'Car 1',cat=$('firstClassInput').value.trim();session={id:uid(),closed:false,createdAt:nowISO(),track:$('trackInput').value.trim(),layout:$('layoutInput').value.trim(),duration:Number($('durationInput').value),notes:$('sessionNotesInput').value.trim(),nextRunNo:1,activeCarId:id,cars:[{id,name,category:cat,setup:{category:cat}}],runs:[]};$('sessionPanel').classList.add('hidden');save();makeRun()};
 $('carSelect').onchange=()=>{session.activeCarId=$('carSelect').value;save();makeRun();window.scrollTo({top:0,behavior:'smooth'})};
 $('addCarBtn').onclick=()=>{$('addCarPanel').classList.remove('hidden');$('addCarPanel').scrollIntoView({behavior:'smooth',block:'start'})};
 $('createCarBtn').onclick=()=>{const name=$('newCarName').value.trim();if(!name)return alert('Enter a car name.');const id=uid(),cat=$('newCarClass').value.trim();session.cars.push({id,name,category:cat,setup:{category:cat}});session.activeCarId=id;$('addCarPanel').classList.add('hidden');save();makeRun()};
@@ -487,7 +558,7 @@ $('exportBtn').onclick=()=>{
    alert('Excel export library could not be loaded. Check your internet connection and try again.');
    return;
  }
- const headers=['no.','Date','Heure','Temperature Track','Temperature Air','Humidity','Categorie','Rear ride height shims (mm)','Diff type','Carro','Moteur','Lipo no.','RotoFan yes or no','temp avant','temp après','motor delta','Gear ratio','Front tires','Rear tires','TRD no.','AVD','AVG','ARD','ARG','no laps','total time','Moyenne','Meilleur Tour','lap delta','notes','Purpose','Observations','Possible conclusion','Car',...newSetupFields.map(([,label])=>label)];
+ const headers=['no.','Date','Heure','Temperature Track','Temperature Air','Humidity','Categorie','Chassis pod height','Diff type','Carro','Moteur','Lipo no.','RotoFan yes or no','temp avant','temp après','motor delta','Gear ratio','Front tires','Rear tires','TRD no.','AVD','AVG','ARD','ARG','no laps','total time','Moyenne','Meilleur Tour','lap delta','notes','Purpose','Observations','Possible conclusion','Car'];
  const rows=[headers];
  const completed=session.runs.filter(r=>r.completed).sort((a,b)=>a.runNo-b.runNo);
  completed.forEach(r=>{
@@ -526,18 +597,19 @@ $('exportBtn').onclick=()=>{
      normalizeVocabulary(o.purpose??p.purpose??''),
      normalizeVocabulary(o.observations??''),
      normalizeVocabulary(o.conclusion??''),
-     c?.name??'',
-     ...newSetupKeys.map(key=>ss[key] == null || ss[key] === '' ? null : cleanNum(ss[key]))
+     c?.name??''
    ]);
  });
 
+ const extraKeys=[...new Set([...preFields.map(f=>f[0]),...postFields.map(f=>f[0]),'avdFinish','avgFinish','ardFinish','argFinish','trued','grooves','rounded','cleaned','newTires','prepDetails'])].filter(k=>!['purpose','notes','observations','conclusion'].includes(k));
+ rows[0].push(...extraKeys.map(k=>k+' (V3.1)'));
+ completed.forEach((r,i)=>{const c=carById(r.carId);rows[i+1].push(...extraKeys.map(k=>r.post?.[k]??r.pre?.[k]??r.effectiveSetup?.[k]??''));});
  const ws=XLSX.utils.aoa_to_sheet(rows);
  const col={};headers.forEach((h,i)=>col[h]=i);
  const fmt=(r,c,z)=>{const a=XLSX.utils.encode_cell({r:r,c:c});if(ws[a])ws[a].z=z;};
  for(let r=1;r<rows.length;r++){
    ['Temperature Track','Temperature Air','Humidity','temp avant','temp après'].forEach(h=>fmt(r,col[h],'0.0'));
    fmt(r,col['motor delta'],'0.0');
-   newSetupFields.forEach(([,label])=>fmt(r,col[label],'0.###'));
    ['AVD','AVG','ARD','ARG'].forEach(h=>fmt(r,col[h],'0.000'));
    fmt(r,col['no laps'],'0');
    fmt(r,col['total time'],'[m]:ss.000');
@@ -547,8 +619,7 @@ $('exportBtn').onclick=()=>{
    {wch:6},{wch:12},{wch:11},{wch:14},{wch:14},{wch:10},{wch:13},{wch:16},{wch:14},{wch:16},
    {wch:18},{wch:13},{wch:13},{wch:11},{wch:11},{wch:11},{wch:11},{wch:15},{wch:15},{wch:10},
    {wch:10},{wch:10},{wch:10},{wch:10},{wch:9},{wch:13},{wch:11},{wch:13},{wch:10},{wch:30},
-   {wch:26},{wch:36},{wch:28},{wch:14},
-   ...newSetupFields.map(([,label])=>({wch:Math.max(18,label.length+2)}))
+   {wch:26},{wch:36},{wch:28},{wch:14}
  ];
 
  const summary=[['Track Assistant Session Summary',''],['Track',session.track||''],['Layout',session.layout||''],['Run duration (min)',session.duration||''],['Session started',session.createdAt?new Date(session.createdAt).toLocaleString():''],['Completed runs',completed.length],['Cars',session.cars.map(c=>c.name).join(', ')],['',''],['Car','Runs','Best Average','Best Lap']];
@@ -571,6 +642,114 @@ $('exportBtn').onclick=()=>{
  const safe=(session.track||'Track').replace(/[\\/:*?"<>|]/g,'-').trim()||'Track';
  XLSX.writeFile(wb,`Track-Assistant-${safe}-${new Date().toISOString().slice(0,10)}.xlsx`,{compression:true});
 };
+
+// V3.1 grouped entry and tire lifecycle
+const groupsPre=[
+ ['Car & Class',['category','body','motor','battery','rotofan']],
+ ['Geometry & Suspension',['podHeight','frontRideShims','frontDroop','centerDroop','toe','steeringMax','steeringDRStart','frontSpring','centerSpring','lateralSpring']],
+ ['Drivetrain',['diffType','diffResistance','diffGrease','diffFill','gearRatio']],
+ ['Tires',['frontTires','rearTires','frontWidth','rearWidth','trd','frontOffset','rearOffset']],
+ ['ESC — Hobbywing Mini28',['escProfile','escInitial','escThrottle','escNeutral','escPWM','escSoftening','escDrag','escBrake','escBrakeRate','escBrakeFreq','escBoost','escTurbo']],
+ ['Run Preparation',['purpose','notes']],
+ ['Conditions',['trackTemp','airTemp','humidity','motorBefore']]
+];
+const groupsPost=[
+ ['Temperatures',['motorAfter']],
+ ['Tire Diameters — After Run',[]],
+ ['Performance',['laps','totalTime','bestLap']],
+ ['Steering',['steeringDRFinish']],
+ ['Feedback',['observations','conclusion','notes']]
+];
+const cornerMap=[['avd','avdFinish','Front right · AVD'],['avgDia','avgFinish','Front left · AVG'],['ard','ardFinish','Rear right · ARD'],['arg','argFinish','Rear left · ARG']];
+let sectionState={};
+function priorRun(){const r=currentOpenRun();return [...(session?.runs||[])].filter(x=>x.completed&&x.carId===session.activeCarId&&x.id!==r?.id).sort((a,b)=>b.runNo-a.runNo)[0]}
+function effectiveValue(k,r){return r?.pre?.[k]??r?.effectiveSetup?.[k]??activeCar()?.setup?.[k]}
+function ensureTireCarry(){
+ const r=currentOpenRun(),c=activeCar();if(!r||!c||r.preparedAt)return;
+ cornerMap.forEach(([k,finish])=>{
+  if(r.pre[k]!=null)return;
+  const prior=[...(session?.runs||[])].filter(x=>x.completed&&x.carId===c.id&&x.runNo<r.runNo).sort((a,b)=>b.runNo-a.runNo);
+  for(const old of prior){
+   const val=old.post?.[finish];
+   if(val!=null&&val!==''){r.effectiveSetup[k]=val;break}
+  }
+ });
+}
+function sectionWrap(target,title,phase){
+ const details=document.createElement('details');details.className='fieldSection';
+ const key=phase+'-'+title;details.open=sectionState[key]!==false;
+ details.addEventListener('toggle',()=>{sectionState[key]=details.open});
+ const summary=document.createElement('summary');summary.textContent=title;details.appendChild(summary);
+ target.appendChild(details);return details;
+}
+function addChip(container,phase,k,label,type){
+ const r=currentOpenRun(),c=activeCar(),prior=priorRun();
+ const value=phase==='pre'?r?.pre?.[k]:r?.post?.[k];
+ const inherited=phase==='pre'&&setupKeys.includes(k)?r?.effectiveSetup?.[k]??c?.setup?.[k]:null;
+ const b=document.createElement('button');b.className='fieldChip';
+ if(value!=null&&value!=='')b.classList.add('recorded');
+ else if(inherited!=null)b.classList.add('inherited');
+ const val=value??inherited;
+ const old=phase==='pre'?prior?.effectiveSetup?.[k]??prior?.pre?.[k]:null;
+ if(old!=null&&val!=null&&String(old)!==String(val))b.classList.add('changedChip');
+ b.innerHTML=esc(label)+(val!=null&&val!==''?` · <span class="v">${esc(formatVal(k,val))}</span>`:'');
+ b.onclick=()=>longTextKeys.includes(k)?openLongTextRecorder(phase,k,label,b):startFieldDictation(phase,k,label,type,b);
+ container.appendChild(b);
+}
+function wheelUI(holder,phase){
+ const r=currentOpenRun(),c=activeCar();const w=document.createElement('div');w.className='wheelDiagram';
+ w.innerHTML='<div class="small muted">TOP VIEW · FRONT ↑ · tap a wheel to dictate diameter (mm)</div>';
+ const makeWheel=(idx)=>{
+  const [start,end,label]=cornerMap[idx],k=phase==='pre'?start:end;
+  const v=phase==='pre'?r?.pre?.[start]??r?.effectiveSetup?.[start]??c?.setup?.[start]:r?.post?.[end];
+  const b=document.createElement('button');if(v!=null)b.className='recorded';
+  b.innerHTML=esc(label).replace(' · ','<br>')+'<span class="wheelSub">'+(v==null?'Tap to measure':esc(formatVal(k,v)))+'</span>';
+  b.onclick=()=>startFieldDictation(phase,k,label+' diameter (mm)','number',b);
+  return b;
+ };
+ const front=document.createElement('div');front.className='axle';front.append(makeWheel(1),makeWheel(0));
+ const shape=document.createElement('div');shape.className='carShape';shape.textContent='CAR · TOP';const rear=document.createElement('div');rear.className='axle';rear.append(makeWheel(3),makeWheel(2));
+ w.append(front,shape,rear);holder.appendChild(w);
+ if(phase==='post'){
+  const info=document.createElement('div');info.className='small muted';info.style.padding='0 12px 12px';
+  info.textContent='Wear vs this run’s start: '+cornerMap.map(([k,f,l])=>{
+   const a=Number(r?.pre?.[k]??r?.effectiveSetup?.[k]),b=Number(r?.post?.[f]);
+   return r?.post?.[f]!=null&& (r?.pre?.[k]??r?.effectiveSetup?.[k])!=null?l.split(' · ')[0]+' '+(a-b).toFixed(2)+' mm'+(Number(r?.post?.laps)>0?' ('+((a-b)*100/Number(r.post.laps)).toFixed(3)+' mm/100 laps)':''):'';
+  }).filter(Boolean).join(' · ')||'Enter finish diameters to calculate wear.';
+  holder.appendChild(info);
+ }
+}
+function tirePrep(holder){
+ const r=currentOpenRun();const box=document.createElement('div');box.className='prepGrid';
+ const trued=document.createElement('label');trued.textContent='Tires trued';
+ const select=document.createElement('select');
+ [['','Not recorded'],['none','No'],['front','Front'],['rear','Rear'],['all','All four']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;select.append(o)});
+ select.value=r?.pre?.trued??'';
+ select.onchange=()=>{makeRun().pre.trued=select.value;save()};
+ trued.appendChild(select);box.append(trued);
+ [['grooves','Grooves cut'],['rounded','Edges rounded'],['cleaned','Tires cleaned'],['newTires','New tires fitted']].forEach(([k,label])=>{
+  const l=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!r?.pre?.[k];cb.onchange=()=>{makeRun().pre[k]=cb.checked;save()};l.append(cb,document.createTextNode(label));box.append(l)
+ });
+ holder.appendChild(box);
+ const notes=document.createElement('div');notes.className='reminderChips';addChip(notes,'pre','prepDetails','Preparation details (voice)','text');holder.appendChild(notes);
+}
+renderFieldChips=function(phase){
+ if(phase==='pre')ensureTireCarry();
+ const target=phase==='pre'?$('preFields'):$('postFields');target.innerHTML='';target.style.display='block';
+ const ctr=document.createElement('div');ctr.className='sectionControls';
+ [['Collapse All',false],['Expand All',true]].forEach(([label,on])=>{const b=document.createElement('button');b.className='secondary';b.textContent=label;b.onclick=()=>{target.querySelectorAll('details.fieldSection').forEach(d=>{d.open=on;sectionState[phase+'-'+d.querySelector('summary').textContent]=on})};ctr.appendChild(b)});
+ target.appendChild(ctr);
+ const groups=phase==='pre'?groupsPre:groupsPost,fields=phase==='pre'?preFields:postFields;
+ groups.forEach(([name,keys])=>{
+  const d=sectionWrap(target,name,phase),chips=document.createElement('div');chips.className='reminderChips';
+  keys.forEach(k=>{const f=fields.find(x=>x[0]===k);if(f)addChip(chips,phase,...f)});
+  d.appendChild(chips);
+  if(name==='Tires'){wheelUI(d,'pre');const sub=document.createElement('details');sub.className='fieldSection';sub.open=sectionState['pre-Tire Truing & Preparation']!==false;sub.innerHTML='<summary>Tire Truing & Preparation</summary>';sub.addEventListener('toggle',()=>sectionState['pre-Tire Truing & Preparation']=sub.open);d.appendChild(sub);tirePrep(sub)}
+  if(name==='Tire Diameters — After Run')wheelUI(d,'post');
+  if(name==='Performance'){const autos=document.createElement('div');autos.className='reminderChips';autoPost.forEach(([k,label])=>{const v=currentOpenRun()?.post?.[k],b=document.createElement('button');b.disabled=true;b.className='fieldChip auto';b.textContent='AUTO · '+label+(v!=null?' · '+formatVal(k,v):'');autos.appendChild(b)});d.appendChild(autos)}
+ });
+};
+
 load();
 </script>
 </body>
